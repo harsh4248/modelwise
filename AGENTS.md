@@ -1,0 +1,34 @@
+# Modelwise — Agent Guidelines
+
+## Project Overview
+Modelwise is a Data Engineering portfolio project (Ruby 4.0.1, Rails 8.1.3.1, PostgreSQL) that ingests AI model API data (pricing, context windows, speed, capabilities, benchmarks) and recommends models per task with explanations grounded strictly in stored data. It is **not** a chatbot and **not** an API gateway/router.
+
+## Architecture Layers
+1. **Ingestion & Raw (Bronze):** `source_runs`, `raw_payloads` — universal append-only archive (`raw_body` bytea + SHA-256 `payload_hash` + nullable `payload` jsonb). Never mutate or delete raw rows.
+2. **Staging (Silver):** Planned for Week 2 — unit normalization, model ID mapping, null/zero cleanup.
+3. **Core (Gold):** `providers`, `task_types`, `ai_models`, `model_prices` (SCD Type 2), `benchmarks` (append-only).
+4. **Recommendations:** Planned for Week 5 — deterministic, explainable weighted scoring over Core tables.
+
+## Non-Negotiable Conventions
+- **Naming:** Always use `AiModel` (`ai_models`), never `Model`.
+- **Price History (SCD Type 2):** Never overwrite historical `model_prices` rows. Always write prices through `ModelPrice.record_price!`, which locks the parent `AiModel`, rounds `BigDecimal` values to scale `6`, no-ops on identical prices, and closes `effective_to` before inserting a new open row.
+- **No Floating-Point Money:** Parse external price strings with `BigDecimal` (never `Float`).
+- **No Long Transactions Around HTTP:** Always commit `SourceRun.start!` before making external HTTP requests; keep network calls outside DB transactions.
+- **Timestamps:** PostgreSQL `timestamptz` is enabled globally in `config/initializers/postgres_timestamptz.rb`. Keep `db/schema.rb` authoritative and verify constraints round-trip in test specs.
+- **External Data Integrity:** Never invent data sources, endpoints, prices, or benchmark numbers. Propose candidate sources and ask the user to verify terms of use first.
+- **Secrets:** Never write API keys or credentials into tracked files. Use `.env` (gitignored) and document blank variable names in `.env.example`.
+
+## Working Style
+- Prefer clear, conventional Rails + PostgreSQL code over clever abstractions.
+- Plan before editing: share a short plan and file list, wait for approval, and keep changes scoped to one logical commit at a time.
+- Explain design choices in plain language; flag over-engineering for v1 scope.
+- Never run destructive commands (dropping DBs, resetting migrations, deleting files, force-pushing) without asking first.
+
+## Verification Commands
+Run both before finishing any code change:
+```bash
+bundle exec rspec
+bin/rubocop
+```
+- All specs must stay fast and 100% offline (use Faraday's `:test` adapter for HTTP).
+- Add specs for migrations/constraints, parsing, SCD Type 2 price history, and data quality rules.

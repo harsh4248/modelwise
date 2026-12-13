@@ -1,24 +1,110 @@
-# README
+# Modelwise
 
-This README would normally document whatever steps are necessary to get the
-application up and running.
+Modelwise is a Data Engineering platform built with **Ruby on Rails 8.1** and **PostgreSQL** that tracks AI model APIs — pricing per million tokens, prompt-length pricing tiers, context windows, throughput/latency, capabilities, and benchmark scores — and recommends the best model for a given task with reasons grounded strictly in stored data.
 
-Things you may want to cover:
+The data pipeline is the centerpiece: reliable ingestion, append-only raw archiving, clean relational modeling, versioned price history (SCD Type 2), end-to-end lineage, and automated data quality monitoring. Modelwise is **not** a chatbot and **not** an API gateway or request router.
 
-* Ruby version
+---
 
-* System dependencies
+## Architecture
 
-* Configuration
+```text
+External APIs (OpenRouter, Artificial Analysis)
+   │
+   ▼
+[Ingestion & Raw (Bronze)]   source_runs + raw_payloads (exact raw_body bytes, SHA-256 hash, jsonb)
+   │
+   ▼
+[Staging (Silver) - Week 2]  unit normalization, model ID reconciliation, null/zero cleanup
+   │
+   ▼
+[Core (Gold)]                providers, ai_models, model_prices (SCD Type 2), benchmarks, task_types
+   │
+   ▼
+[Recommendations - Week 5]   transparent weighted scoring per task with data-backed explanations
+```
 
-* Database creation
+---
 
-* Database initialization
+## Key Data Engineering Design Decisions
 
-* How to run the test suite
+- **Append-only Raw (Bronze) archive (`raw_payloads`):** Stores exact HTTP response bytes in `raw_body` (`bytea`) with a single unambiguous SHA-256 `payload_hash`, plus a nullable `payload` (`jsonb`) column and `parse_error`. Non-2xx error pages and malformed JSON are still archived for forensics, while valid JSON can be queried directly in PostgreSQL for schema-drift checks. Persisted records are marked `readonly?` and have no `updated_at`.
+- **Self-healing ingestion lock (`source_runs`):** A partial unique index (`UNIQUE (source) WHERE status = 'running'`) prevents overlapping runs for the same source at the database level, paired with a `lease_expires_at` timestamp in `SourceRun.start!` so a crashed worker never permanently locks a source. HTTP requests always run outside database transactions.
+- **SCD Type 2 price history (`model_prices`):** Price updates never overwrite historical rows. `ModelPrice.record_price!` locks the parent `ai_model` row (`FOR NO KEY UPDATE`), rounds incoming `BigDecimal` values to scale `6` before comparing (preventing false churn from per-token conversions), no-ops when unchanged, and closes the previous row (`effective_to = effective_at`) before inserting the new open row.
+- **Database-enforced interval & lineage invariants:**
+  - `btree_gist` GiST exclusion constraint prevents overlapping `[effective_from, effective_to)` periods per `(ai_model_id, source, min_prompt_tokens)` across both open and closed history.
+  - Partial unique index guarantees at most one open row per `(ai_model_id, source, min_prompt_tokens)`.
+  - Prompt-length tiers (`min_prompt_tokens`, default `0`) capture real long-context pricing overrides (e.g. `>272K` input tokens).
+  - Composite foreign keys enforce `source` and `(raw_payload_id, source_run_id)` lineage consistency directly in PostgreSQL.
+  - All timestamps use PostgreSQL `timestamptz` (`timestamp(6) with time zone`) configured unconditionally in `config/initializers/postgres_timestamptz.rb`.
+- **Append-only `benchmarks`:** Keyed on `(ai_model_id, name, source, measured_at)` with explicit `unit` (`percent`, `ratio`, `elo`, `score` — no default) and database-enforced unit bounds (`percent <= 100`, `ratio <= 1`).
+- **Naming convention:** Uses `AiModel` (table `ai_models`) rather than `Model` to avoid clashing with Rails/ActiveModel conventions.
 
-* Services (job queues, cache servers, search engines, etc.)
+---
 
-* Deployment instructions
+## Tech Stack
 
-* ...
+- **Ruby:** 4.0.1
+- **Rails:** 8.1.3.1
+- **Database:** PostgreSQL (with `btree_gist` extension)
+- **HTTP Client:** Faraday (`faraday`)
+- **Env Management:** `dotenv-rails` (`.env` gitignored; template in `.env.example`)
+- **Testing & Linting:** RSpec (`rspec-rails`), RuboCop (`rubocop-rails-omakase`), GitHub Actions CI
+
+---
+
+## Local Setup
+
+1. **Install dependencies:**
+   ```bash
+   bundle install
+   ```
+2. **Configure environment variables:**
+   ```bash
+   cp .env.example .env
+   ```
+   Add your `ARTIFICIAL_ANALYSIS_API` key to `.env` if you plan to run the Artificial Analysis free-tier ingestion (`OPENROUTER_API_KEY` is optional for OpenRouter's public catalog). Never commit `.env`.
+3. **Create, migrate, and seed PostgreSQL:**
+   ```bash
+   bin/rails db:prepare
+   ```
+   This creates `modelwise_development` and `modelwise_test`, loads the schema, and idempotently seeds the 5 canonical `providers` and 5 `task_types`.
+
+---
+
+## Running Ingestion Tasks
+
+Fetch live catalog payloads into `source_runs` and `raw_payloads` (verify each provider's terms of use before running):
+
+```bash
+bin/rails ingest:openrouter
+bin/rails ingest:artificial_analysis
+```
+
+Inspect the latest stored raw snapshot:
+```bash
+bin/rails runner 'pp RawPayload.for_source("openrouter").latest_first.first.payload["data"].first'
+bin/rails runner 'pp RawPayload.for_source("artificial_analysis").latest_first.first.payload["data"].first'
+```
+
+---
+
+## Testing & Linting
+
+All specs run completely offline (HTTP interactions are stubbed with Faraday's `:test` adapter):
+
+```bash
+bundle exec rspec
+bin/rubocop
+```
+
+---
+
+## Roadmap
+
+- [x] **Week 1:** PostgreSQL schema & migrations (Bronze + Core), SCD Type 2 `ModelPrice`, idempotent seeds, universal `Ingestion::RawIngestor`, OpenRouter & Artificial Analysis raw ingestion, RSpec + GitHub Actions CI
+- [ ] **Week 2:** Staging (Silver) parsers, unit normalization, model reconciliation, loading into Core tables
+- [ ] **Week 3:** Orchestration with Solid Queue (scheduled runs, retries, stale-run handling, alerts)
+- [ ] **Week 4:** Data quality checks (freshness, schema drift, cross-source price discrepancies, unit mismatches, duplicates) and monitoring view
+- [ ] **Week 5:** Deterministic per-task scoring engine and data-grounded recommendations
+- [ ] **Week 6:** Polish, architecture diagram, and final engineering write-up
