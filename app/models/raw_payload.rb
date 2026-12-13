@@ -3,6 +3,8 @@ require "json"
 
 class RawPayload < ApplicationRecord
   belongs_to :source_run
+  has_many :model_prices, dependent: :restrict_with_exception
+  has_many :benchmarks, dependent: :restrict_with_exception
 
   before_validation :sync_source_from_run
   before_validation :assign_payload_hash

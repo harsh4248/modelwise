@@ -10,9 +10,103 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_12_192501) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_034504) do
   # These are extensions that must be enabled in order to support this database
+  enable_extension "btree_gist"
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "ai_models", force: :cascade do |t|
+    t.bigint "provider_id", null: false
+    t.string "slug", null: false
+    t.string "name", null: false
+    t.string "api_identifier"
+    t.string "status", default: "active", null: false
+    t.integer "context_window"
+    t.integer "max_output_tokens"
+    t.decimal "tokens_per_second", precision: 10, scale: 2
+    t.integer "time_to_first_token_ms"
+    t.jsonb "capabilities", default: {}, null: false
+    t.datetime "last_synced_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["provider_id", "api_identifier"], name: "index_ai_models_on_provider_and_api_identifier", unique: true, where: "(api_identifier IS NOT NULL)"
+    t.index ["provider_id"], name: "index_ai_models_on_provider_id"
+    t.index ["slug"], name: "index_ai_models_on_slug", unique: true
+    t.check_constraint "context_window IS NULL OR context_window > 0", name: "ai_models_context_window_positive_check"
+    t.check_constraint "jsonb_typeof(capabilities) = 'object'::text", name: "ai_models_capabilities_object_check"
+    t.check_constraint "max_output_tokens IS NULL OR max_output_tokens > 0", name: "ai_models_max_output_tokens_positive_check"
+    t.check_constraint "slug::text ~ '^[a-z0-9]+(?:[-_.][a-z0-9]+)*$'::text", name: "ai_models_slug_format_check"
+    t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'preview'::character varying, 'deprecated'::character varying, 'retired'::character varying]::text[])", name: "ai_models_status_check"
+    t.check_constraint "time_to_first_token_ms IS NULL OR time_to_first_token_ms > 0", name: "ai_models_ttft_ms_positive_check"
+    t.check_constraint "tokens_per_second IS NULL OR tokens_per_second > 0::numeric", name: "ai_models_tokens_per_second_positive_check"
+  end
+
+  create_table "benchmarks", force: :cascade do |t|
+    t.bigint "ai_model_id", null: false
+    t.bigint "source_run_id"
+    t.bigint "raw_payload_id"
+    t.string "name", null: false
+    t.string "category"
+    t.decimal "score", precision: 10, scale: 4, null: false
+    t.string "unit", null: false
+    t.string "source", null: false
+    t.date "measured_at", null: false
+    t.boolean "is_self_reported", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["ai_model_id", "name", "source", "measured_at"], name: "index_benchmarks_unique_observation", unique: true
+    t.index ["ai_model_id"], name: "index_benchmarks_on_ai_model_id"
+    t.index ["name"], name: "index_benchmarks_on_name"
+    t.index ["raw_payload_id"], name: "index_benchmarks_on_raw_payload_id"
+    t.index ["source_run_id"], name: "index_benchmarks_on_source_run_id"
+    t.check_constraint "raw_payload_id IS NULL OR source_run_id IS NOT NULL", name: "benchmarks_lineage_consistency_check"
+    t.check_constraint "score >= 0::numeric", name: "benchmarks_score_non_negative_check"
+    t.check_constraint "unit::text = 'percent'::text AND score <= 100::numeric OR unit::text = 'ratio'::text AND score <= 1::numeric OR (unit::text = ANY (ARRAY['elo'::character varying, 'score'::character varying]::text[]))", name: "benchmarks_score_unit_bounds_check"
+    t.check_constraint "unit::text = ANY (ARRAY['percent'::character varying, 'ratio'::character varying, 'elo'::character varying, 'score'::character varying]::text[])", name: "benchmarks_unit_check"
+  end
+
+  create_table "model_prices", force: :cascade do |t|
+    t.bigint "ai_model_id", null: false
+    t.bigint "source_run_id"
+    t.bigint "raw_payload_id"
+    t.string "source", null: false
+    t.integer "min_prompt_tokens", default: 0, null: false
+    t.decimal "input_price_per_million", precision: 12, scale: 6, null: false
+    t.decimal "output_price_per_million", precision: 12, scale: 6, null: false
+    t.decimal "cached_input_price_per_million", precision: 12, scale: 6
+    t.decimal "cache_write_price_per_million", precision: 12, scale: 6
+    t.string "currency", default: "USD", null: false
+    t.datetime "effective_from", null: false
+    t.datetime "effective_to"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["ai_model_id", "source", "min_prompt_tokens", "effective_from"], name: "index_model_prices_lookup_history"
+    t.index ["ai_model_id", "source", "min_prompt_tokens"], name: "index_model_prices_one_current_per_model_source_tier", unique: true, where: "(effective_to IS NULL)"
+    t.index ["ai_model_id"], name: "index_model_prices_on_ai_model_id"
+    t.index ["raw_payload_id"], name: "index_model_prices_on_raw_payload_id"
+    t.index ["source_run_id"], name: "index_model_prices_on_source_run_id"
+    t.check_constraint "cache_write_price_per_million IS NULL OR cache_write_price_per_million >= 0::numeric", name: "model_prices_cache_write_non_negative_check"
+    t.check_constraint "cached_input_price_per_million IS NULL OR cached_input_price_per_million >= 0::numeric", name: "model_prices_cached_input_non_negative_check"
+    t.check_constraint "currency::text = 'USD'::text", name: "model_prices_currency_usd_check"
+    t.check_constraint "effective_to IS NULL OR effective_to > effective_from", name: "model_prices_effective_to_after_from_check"
+    t.check_constraint "input_price_per_million >= 0::numeric", name: "model_prices_input_non_negative_check"
+    t.check_constraint "min_prompt_tokens >= 0", name: "model_prices_min_prompt_tokens_non_negative_check"
+    t.check_constraint "output_price_per_million >= 0::numeric", name: "model_prices_output_non_negative_check"
+    t.check_constraint "raw_payload_id IS NULL OR source_run_id IS NOT NULL", name: "model_prices_lineage_consistency_check"
+    t.exclusion_constraint "ai_model_id WITH =, source WITH =, min_prompt_tokens WITH =, tstzrange(effective_from, effective_to, '[)'::text) WITH &&", using: :gist, name: "model_prices_no_overlapping_periods"
+  end
+
+  create_table "providers", force: :cascade do |t|
+    t.string "slug", null: false
+    t.string "name", null: false
+    t.string "website_url"
+    t.string "docs_url"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_providers_on_name", unique: true
+    t.index ["slug"], name: "index_providers_on_slug", unique: true
+    t.check_constraint "slug::text ~ '^[a-z0-9]+(?:[-_][a-z0-9]+)*$'::text", name: "providers_slug_format_check"
+  end
 
   create_table "raw_payloads", force: :cascade do |t|
     t.bigint "source_run_id", null: false
@@ -26,6 +120,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_192501) do
     t.integer "http_status"
     t.datetime "fetched_at", null: false
     t.datetime "created_at", null: false
+    t.index ["id", "source_run_id"], name: "index_raw_payloads_on_id_and_source_run_id", unique: true
     t.index ["source", "fetched_at"], name: "index_raw_payloads_on_source_and_fetched_at"
     t.index ["source", "payload_hash"], name: "index_raw_payloads_on_source_and_payload_hash"
     t.index ["source_run_id"], name: "index_raw_payloads_on_source_run_id"
@@ -51,5 +146,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_192501) do
     t.check_constraint "status::text = ANY (ARRAY['running'::character varying, 'succeeded'::character varying, 'failed'::character varying]::text[])", name: "source_runs_status_check"
   end
 
+  create_table "task_types", force: :cascade do |t|
+    t.string "slug", null: false
+    t.string "name", null: false
+    t.text "description"
+    t.integer "typical_input_tokens", null: false
+    t.integer "typical_output_tokens", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_task_types_on_name", unique: true
+    t.index ["slug"], name: "index_task_types_on_slug", unique: true
+    t.check_constraint "slug::text ~ '^[a-z0-9]+(?:[-_][a-z0-9]+)*$'::text", name: "task_types_slug_format_check"
+    t.check_constraint "typical_input_tokens > 0", name: "task_types_typical_input_tokens_positive_check"
+    t.check_constraint "typical_output_tokens > 0", name: "task_types_typical_output_tokens_positive_check"
+  end
+
+  add_foreign_key "ai_models", "providers"
+  add_foreign_key "benchmarks", "ai_models"
+  add_foreign_key "benchmarks", "raw_payloads", column: ["raw_payload_id", "source_run_id"], primary_key: ["id", "source_run_id"], name: "fk_benchmarks_raw_payload_and_run"
+  add_foreign_key "benchmarks", "source_runs", column: ["source_run_id", "source"], primary_key: ["id", "source"], name: "fk_benchmarks_source_run_and_source"
+  add_foreign_key "model_prices", "ai_models"
+  add_foreign_key "model_prices", "raw_payloads", column: ["raw_payload_id", "source_run_id"], primary_key: ["id", "source_run_id"], name: "fk_model_prices_raw_payload_and_run"
+  add_foreign_key "model_prices", "source_runs", column: ["source_run_id", "source"], primary_key: ["id", "source"], name: "fk_model_prices_source_run_and_source"
   add_foreign_key "raw_payloads", "source_runs", column: ["source_run_id", "source"], primary_key: ["id", "source"], name: "fk_raw_payloads_source_run_and_source"
 end

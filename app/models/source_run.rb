@@ -9,6 +9,8 @@ class SourceRun < ApplicationRecord
   }, validate: true
 
   has_many :raw_payloads, dependent: :restrict_with_exception
+  has_many :model_prices, dependent: :restrict_with_exception
+  has_many :benchmarks, dependent: :restrict_with_exception
 
   validates :source, presence: true
   validates :started_at, presence: true
