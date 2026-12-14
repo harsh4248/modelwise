@@ -18,10 +18,13 @@ Modelwise is a Data Engineering portfolio project (Ruby 4.0.1, Rails 8.1.3.1, Po
 - **External Data Integrity:** Never invent data sources, endpoints, prices, or benchmark numbers. Propose candidate sources and ask the user to verify terms of use first.
 - **Secrets:** Never write API keys or credentials into tracked files. Use `.env` (gitignored) and document blank variable names in `.env.example`.
 
-## Working Style
+## Working Style (see `development_workflow.md`)
 - Prefer clear, conventional Rails + PostgreSQL code over clever abstractions.
-- Plan before editing: share a short plan and file list, wait for approval, and keep changes scoped to one logical commit at a time.
-- Explain design choices in plain language; flag over-engineering for v1 scope.
+- **Plan first:** Inspect the code, explain how it works now, propose the smallest change and file list, and wait for approval before editing.
+- **One coherent task per change:** Keep changes scoped to one logical commit; no unrelated refactoring or extra abstractions.
+- **Protect tests and constraints:** Never weaken, skip, or edit existing tests or database constraints to make a change pass.
+- **Explain after each change:** Summarize what changed, assumptions made, what tests verify, and **what remains unverified**; explain design choices in plain language and flag over-engineering for v1.
+- **Stop after two failed fix attempts:** If a fix fails twice, stop so the user can restart in a fresh session with a narrower prompt.
 - Never run destructive commands (dropping DBs, resetting migrations, deleting files, force-pushing) without asking first.
 
 ## Verification Commands
