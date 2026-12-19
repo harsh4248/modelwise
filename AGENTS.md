@@ -24,6 +24,7 @@ Modelwise is a Data Engineering portfolio project (Ruby 4.0.1, Rails 8.1.3.1, Po
 - **One coherent task per change:** Keep changes scoped to one logical commit; no unrelated refactoring or extra abstractions.
 - **Protect tests and constraints:** Never weaken, skip, or edit existing tests or database constraints to make a change pass.
 - **Explain after each change:** Summarize what changed, assumptions made, what tests verify, and **what remains unverified**; explain design choices in plain language and flag over-engineering for v1.
+- **Comprehension gate:** After implementing any non-trivial slice, ask the user 3-4 short explain-back questions about the diff before suggesting `git commit` / `git push` (skip for Light-version changes).
 - **Stop after two failed fix attempts:** If a fix fails twice, stop so the user can restart in a fresh session with a narrower prompt.
 - Never run destructive commands (dropping DBs, resetting migrations, deleting files, force-pushing) without asking first.
 

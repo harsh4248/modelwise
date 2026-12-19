@@ -6,7 +6,7 @@ AI agents write most of the code in this project. I own three things:
 2. **The verification:** evidence that it works, not just that it runs.
 3. **The explanation:** I can explain every merged change in my own words.
 
-Rule of thumb: if I can't explain it, I don't merge it.
+Rule of thumb: if I can't explain it, I don't merge it. **Cognitive offloading, not cognitive surrender** (Addy Osmani): delegate typing and boilerplate to AI, never the mental model or verification.
 
 ---
 
@@ -47,6 +47,7 @@ Rule of thumb: if I can't explain it, I don't merge it.
 - Never weaken, skip, or edit existing tests or constraints to make a change pass.
 - Do not invent data sources, endpoints, prices, or benchmark numbers.
 - After each change, explain what changed, the assumptions made, what the tests verify, and **what remains unverified**.
+- **Comprehension gate:** After implementing any non-trivial slice, ask me 3-4 short explain-back questions about the diff before suggesting `git commit` / `git push` (skip for Light-version changes).
 - If a fix fails twice, stop. I will restart in a fresh session with a narrower prompt.
 
 ---
