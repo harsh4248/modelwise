@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_034504) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_214500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gist"
   enable_extension "pg_catalog.plpgsql"
@@ -146,6 +146,36 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_034504) do
     t.check_constraint "status::text = ANY (ARRAY['running'::character varying, 'succeeded'::character varying, 'failed'::character varying]::text[])", name: "source_runs_status_check"
   end
 
+  create_table "stg_openrouter_models", force: :cascade do |t|
+    t.bigint "raw_payload_id", null: false
+    t.bigint "source_run_id", null: false
+    t.string "openrouter_id", null: false
+    t.string "canonical_slug"
+    t.string "name", null: false
+    t.integer "context_window"
+    t.integer "max_output_tokens"
+    t.decimal "input_price_per_million", precision: 12, scale: 6
+    t.decimal "output_price_per_million", precision: 12, scale: 6
+    t.decimal "cached_input_price_per_million", precision: 12, scale: 6
+    t.decimal "cache_write_price_per_million", precision: 12, scale: 6
+    t.jsonb "pricing_tiers", default: [], null: false
+    t.jsonb "capabilities", default: {}, null: false
+    t.datetime "fetched_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["openrouter_id"], name: "index_stg_openrouter_models_on_openrouter_id"
+    t.index ["raw_payload_id", "openrouter_id"], name: "index_stg_openrouter_models_on_raw_payload_and_model", unique: true
+    t.index ["source_run_id"], name: "index_stg_openrouter_models_on_source_run_id"
+    t.check_constraint "cache_write_price_per_million IS NULL OR cache_write_price_per_million >= 0::numeric", name: "stg_openrouter_cache_write_price_non_negative_check"
+    t.check_constraint "cached_input_price_per_million IS NULL OR cached_input_price_per_million >= 0::numeric", name: "stg_openrouter_cached_input_price_non_negative_check"
+    t.check_constraint "context_window IS NULL OR context_window > 0", name: "stg_openrouter_context_window_positive_check"
+    t.check_constraint "input_price_per_million IS NULL OR input_price_per_million >= 0::numeric", name: "stg_openrouter_input_price_non_negative_check"
+    t.check_constraint "jsonb_typeof(capabilities) = 'object'::text", name: "stg_openrouter_capabilities_object_check"
+    t.check_constraint "jsonb_typeof(pricing_tiers) = 'array'::text", name: "stg_openrouter_pricing_tiers_array_check"
+    t.check_constraint "max_output_tokens IS NULL OR max_output_tokens > 0", name: "stg_openrouter_max_output_tokens_positive_check"
+    t.check_constraint "output_price_per_million IS NULL OR output_price_per_million >= 0::numeric", name: "stg_openrouter_output_price_non_negative_check"
+  end
+
   create_table "task_types", force: :cascade do |t|
     t.string "slug", null: false
     t.string "name", null: false
@@ -169,4 +199,5 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_034504) do
   add_foreign_key "model_prices", "raw_payloads", column: ["raw_payload_id", "source_run_id"], primary_key: ["id", "source_run_id"], name: "fk_model_prices_raw_payload_and_run"
   add_foreign_key "model_prices", "source_runs", column: ["source_run_id", "source"], primary_key: ["id", "source"], name: "fk_model_prices_source_run_and_source"
   add_foreign_key "raw_payloads", "source_runs", column: ["source_run_id", "source"], primary_key: ["id", "source"], name: "fk_raw_payloads_source_run_and_source"
+  add_foreign_key "stg_openrouter_models", "raw_payloads", column: ["raw_payload_id", "source_run_id"], primary_key: ["id", "source_run_id"], name: "fk_stg_openrouter_models_raw_payload_and_run"
 end

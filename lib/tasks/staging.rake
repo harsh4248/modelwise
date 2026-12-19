@@ -38,4 +38,10 @@ namespace :staging do
       puts "\nCrosswalk verified: #{crosswalk.all.size}/#{crosswalk.all.size} tracked models resolved cleanly."
     end
   end
+
+  desc "Stage the latest succeeded OpenRouter raw payload into stg_openrouter_models"
+  task openrouter: :environment do
+    count = Staging::OpenrouterBuilder.call
+    puts "Staged #{count} OpenRouter models into stg_openrouter_models."
+  end
 end
