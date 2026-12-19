@@ -44,4 +44,10 @@ namespace :staging do
     count = Staging::OpenrouterBuilder.call
     puts "Staged #{count} OpenRouter models into stg_openrouter_models."
   end
+
+  desc "Stage the latest succeeded Artificial Analysis raw payload into stg_artificial_analysis_models"
+  task artificial_analysis: :environment do
+    count = Staging::ArtificialAnalysisBuilder.call
+    puts "Staged #{count} Artificial Analysis models into stg_artificial_analysis_models."
+  end
 end

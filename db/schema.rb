@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_19_214500) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_230500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gist"
   enable_extension "pg_catalog.plpgsql"
@@ -146,6 +146,36 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_214500) do
     t.check_constraint "status::text = ANY (ARRAY['running'::character varying, 'succeeded'::character varying, 'failed'::character varying]::text[])", name: "source_runs_status_check"
   end
 
+  create_table "stg_artificial_analysis_models", force: :cascade do |t|
+    t.bigint "raw_payload_id", null: false
+    t.bigint "source_run_id", null: false
+    t.string "aa_model_id"
+    t.string "aa_slug", null: false
+    t.string "name", null: false
+    t.string "creator_name"
+    t.date "release_date"
+    t.decimal "input_price_per_million", precision: 12, scale: 6
+    t.decimal "output_price_per_million", precision: 12, scale: 6
+    t.decimal "cached_input_price_per_million", precision: 12, scale: 6
+    t.decimal "cache_write_price_per_million", precision: 12, scale: 6
+    t.decimal "tokens_per_second", precision: 10, scale: 2
+    t.integer "time_to_first_token_ms"
+    t.jsonb "evaluations", default: {}, null: false
+    t.datetime "fetched_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["aa_slug"], name: "index_stg_artificial_analysis_models_on_aa_slug"
+    t.index ["raw_payload_id", "aa_slug"], name: "index_stg_aa_models_on_raw_payload_and_slug", unique: true
+    t.index ["source_run_id"], name: "index_stg_artificial_analysis_models_on_source_run_id"
+    t.check_constraint "cache_write_price_per_million IS NULL OR cache_write_price_per_million >= 0::numeric", name: "stg_aa_cache_write_price_non_negative_check"
+    t.check_constraint "cached_input_price_per_million IS NULL OR cached_input_price_per_million >= 0::numeric", name: "stg_aa_cached_input_price_non_negative_check"
+    t.check_constraint "input_price_per_million IS NULL OR input_price_per_million >= 0::numeric", name: "stg_aa_input_price_non_negative_check"
+    t.check_constraint "jsonb_typeof(evaluations) = 'object'::text", name: "stg_aa_evaluations_object_check"
+    t.check_constraint "output_price_per_million IS NULL OR output_price_per_million >= 0::numeric", name: "stg_aa_output_price_non_negative_check"
+    t.check_constraint "time_to_first_token_ms IS NULL OR time_to_first_token_ms > 0", name: "stg_aa_ttft_ms_positive_check"
+    t.check_constraint "tokens_per_second IS NULL OR tokens_per_second > 0::numeric", name: "stg_aa_tokens_per_second_positive_check"
+  end
+
   create_table "stg_openrouter_models", force: :cascade do |t|
     t.bigint "raw_payload_id", null: false
     t.bigint "source_run_id", null: false
@@ -199,5 +229,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_214500) do
   add_foreign_key "model_prices", "raw_payloads", column: ["raw_payload_id", "source_run_id"], primary_key: ["id", "source_run_id"], name: "fk_model_prices_raw_payload_and_run"
   add_foreign_key "model_prices", "source_runs", column: ["source_run_id", "source"], primary_key: ["id", "source"], name: "fk_model_prices_source_run_and_source"
   add_foreign_key "raw_payloads", "source_runs", column: ["source_run_id", "source"], primary_key: ["id", "source"], name: "fk_raw_payloads_source_run_and_source"
+  add_foreign_key "stg_artificial_analysis_models", "raw_payloads", column: ["raw_payload_id", "source_run_id"], primary_key: ["id", "source_run_id"], name: "fk_stg_aa_models_raw_payload_and_run"
   add_foreign_key "stg_openrouter_models", "raw_payloads", column: ["raw_payload_id", "source_run_id"], primary_key: ["id", "source_run_id"], name: "fk_stg_openrouter_models_raw_payload_and_run"
 end
