@@ -1,0 +1,64 @@
+# Canonical crosswalk of v1 tracked models across OpenRouter and Artificial Analysis.
+# Bronze (raw_payloads) and Silver (stg_*) keep all source rows; Silver -> Gold filters
+# through this explicit list so cross-source ID mapping stays 100% deterministic.
+
+models:
+  - slug: gpt-6.3-astra
+    name: GPT-6.3 Astra
+    provider_slug: openai
+    openrouter_id: openai/gpt-6.3-astra
+    artificial_analysis_slug: gpt-6-3-astra
+
+  - slug: gpt-6.2-sol
+    name: GPT-6.2 Sol
+    provider_slug: openai
+    openrouter_id: openai/gpt-6.2-sol
+    artificial_analysis_slug: gpt-6-2-sol-xhigh
+
+  - slug: gpt-6-luna
+    name: GPT-6 Luna
+    provider_slug: openai
+    openrouter_id: openai/gpt-6-luna
+    artificial_analysis_slug: gpt-6-luna-medium
+
+  - slug: claude-opus-5.5
+    name: Claude Opus 5.5
+    provider_slug: anthropic
+    openrouter_id: anthropic/claude-opus-5.5
+    artificial_analysis_slug: claude-opus-5-5
+
+  - slug: claude-sonnet-5.5
+    name: Claude Sonnet 5.5
+    provider_slug: anthropic
+    openrouter_id: anthropic/claude-sonnet-5.5
+    artificial_analysis_slug: claude-sonnet-5-5-medium
+
+  - slug: claude-haiku-5.5
+    name: Claude Haiku 5.5
+    provider_slug: anthropic
+    openrouter_id: anthropic/claude-haiku-5.5
+    artificial_analysis_slug: claude-haiku-5-5-high
+
+  - slug: gemini-4-carbon
+    name: Gemini 4 Carbon
+    provider_slug: google
+    openrouter_id: google/gemini-4-carbon
+    artificial_analysis_slug: gemini-4-carbon-medium
+
+  - slug: gemini-4-neon
+    name: Gemini 4 Neon
+    provider_slug: google
+    openrouter_id: google/gemini-4-neon
+    artificial_analysis_slug: gemini-4-neon-medium
+
+  - slug: mistral-large-4
+    name: Mistral Large 4
+    provider_slug: mistral
+    openrouter_id: mistralai/mistral-large-4-0
+    artificial_analysis_slug: mistral-large-4-medium
+
+  - slug: muse-spark-open
+    name: Muse Spark Open
+    provider_slug: meta
+    openrouter_id: meta/muse-spark-open
+    artificial_analysis_slug: muse-spark-open
