@@ -21,8 +21,13 @@ default: &default
 
 
 development:
-  <<: *default
-  database: modelwise_development
+  primary: &primary_development
+    <<: *default
+    database: modelwise_development
+  queue:
+    <<: *primary_development
+    database: modelwise_development_queue
+    migrations_paths: db/queue_migrate
 
   # The specified database role being used to connect to PostgreSQL.
   # To create additional roles in PostgreSQL see `$ createuser --help`.
