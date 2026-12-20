@@ -5,7 +5,7 @@ Modelwise is a Data Engineering portfolio project (Ruby 4.0.1, Rails 8.1.3.1, Po
 
 ## Architecture Layers
 1. **Ingestion & Raw (Bronze):** `source_runs`, `raw_payloads` — universal append-only archive (`raw_body` bytea + SHA-256 `payload_hash` + nullable `payload` jsonb). Never mutate or delete raw rows.
-2. **Staging (Silver):** Planned for Week 2 — unit normalization, model ID mapping, null/zero cleanup.
+2. **Staging (Silver):** `stg_openrouter_models`, `stg_artificial_analysis_models`, `Staging::Normalizers`, explicit YAML crosswalk (`config/tracked_models.yml` / `Staging::TrackedModels`), `Core::*Loader`, and `Pipeline::Sync` (`bin/rails pipeline:sync`, `bin/rails pipeline:coverage`). Only consume `succeeded` `source_runs` (see `docs/decisions.md`).
 3. **Core (Gold):** `providers`, `task_types`, `ai_models`, `model_prices` (SCD Type 2), `benchmarks` (append-only).
 4. **Recommendations:** Planned for Week 5 — deterministic, explainable weighted scoring over Core tables.
 
