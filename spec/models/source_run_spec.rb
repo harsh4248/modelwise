@@ -112,6 +112,74 @@ RSpec.describe SourceRun, type: :model do
     end
   end
 
+  describe ".reap_stale!" do
+    it "marks expired running runs across sources as failed and leaves active and finished runs untouched" do
+      stale_or = described_class.create!(
+        source: "openrouter",
+        status: "running",
+        started_at: 30.minutes.ago,
+        lease_expires_at: 5.minutes.ago
+      )
+      stale_aa = described_class.create!(
+        source: "artificial_analysis",
+        status: "running",
+        started_at: 40.minutes.ago,
+        lease_expires_at: 10.minutes.ago
+      )
+      live_run = described_class.start!(source: "other_source", lease_duration: 15.minutes)
+      unleased_run = described_class.create!(
+        source: "manual_source",
+        status: "running",
+        started_at: 1.hour.ago,
+        lease_expires_at: nil
+      )
+      prior_failed = described_class.create!(
+        source: "openrouter",
+        status: "failed",
+        started_at: 2.hours.ago,
+        finished_at: 119.minutes.ago,
+        error_class: "Ingestion::HttpError",
+        error_message: "HTTP 502"
+      )
+
+      reaped_count = described_class.reap_stale!
+
+      expect(reaped_count).to eq(2)
+      [ stale_or, stale_aa ].each do |run|
+        run.reload
+        expect(run).to be_failed
+        expect(run.error_class).to eq("AbandonedRun")
+        expect(run.error_message).to eq("Lease expired before run completed")
+        expect(run.finished_at).to be_present
+        expect(run.lease_expires_at).to be_nil
+      end
+
+      expect(live_run.reload).to be_running
+      expect(unleased_run.reload).to be_running
+      expect(prior_failed.reload.error_class).to eq("Ingestion::HttpError")
+      expect(described_class.reap_stale!).to eq(0)
+    end
+
+    it "can be scoped to a single source" do
+      stale_or = described_class.create!(
+        source: "openrouter",
+        status: "running",
+        started_at: 30.minutes.ago,
+        lease_expires_at: 5.minutes.ago
+      )
+      stale_aa = described_class.create!(
+        source: "artificial_analysis",
+        status: "running",
+        started_at: 30.minutes.ago,
+        lease_expires_at: 5.minutes.ago
+      )
+
+      expect(described_class.reap_stale!(source: "openrouter")).to eq(1)
+      expect(stale_or.reload).to be_failed
+      expect(stale_aa.reload).to be_running
+    end
+  end
+
   describe "#mark_succeeded! and #mark_failed!" do
     it "transitions a running record to succeeded and allows a subsequent run" do
       run = described_class.start!(source: "openrouter")

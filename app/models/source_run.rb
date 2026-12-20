@@ -27,16 +27,7 @@ class SourceRun < ApplicationRecord
     transaction do
       db_now = db_current_time
 
-      where(source: source, status: "running")
-        .where("lease_expires_at IS NOT NULL AND lease_expires_at < ?", db_now)
-        .update_all(
-          status: "failed",
-          finished_at: db_now,
-          lease_expires_at: nil,
-          error_class: "AbandonedRun",
-          error_message: "Lease expired before run completed",
-          updated_at: db_now
-        )
+      reap_stale!(source: source, now: db_now)
 
       create!(
         source: source,
@@ -45,6 +36,26 @@ class SourceRun < ApplicationRecord
         lease_expires_at: db_now + lease_duration
       )
     end
+  end
+
+  # Marks expired `running` runs (`lease_expires_at < db_now`) as `failed`
+  # (`AbandonedRun`) without touching active leases or finished history.
+  # Returns the number of reaped runs.
+  def self.reap_stale!(source: nil, now: nil)
+    db_now = now || db_current_time
+
+    scope = where(status: "running")
+      .where("lease_expires_at IS NOT NULL AND lease_expires_at < ?", db_now)
+    scope = scope.where(source: source) if source.present?
+
+    scope.update_all(
+      status: "failed",
+      finished_at: db_now,
+      lease_expires_at: nil,
+      error_class: "AbandonedRun",
+      error_message: "Lease expired before run completed",
+      updated_at: db_now
+    )
   end
 
   def self.db_current_time
