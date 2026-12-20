@@ -15,7 +15,7 @@ External APIs (OpenRouter, Artificial Analysis)
 [Ingestion & Raw (Bronze)]   source_runs + raw_payloads (exact raw_body bytes, SHA-256 hash, jsonb)
    │
    ▼
-[Staging (Silver) - Week 2]  unit normalization, model ID reconciliation, null/zero cleanup
+[Staging (Silver)]           stg_openrouter_models + stg_artificial_analysis_models (unit normalization, null/zero cleanup)
    │
    ▼
 [Core (Gold)]                providers, ai_models, model_prices (SCD Type 2), benchmarks, task_types
@@ -39,6 +39,7 @@ External APIs (OpenRouter, Artificial Analysis)
   - All timestamps use PostgreSQL `timestamptz` (`timestamp(6) with time zone`) configured unconditionally in `config/initializers/postgres_timestamptz.rb`.
 - **Append-only `benchmarks`:** Keyed on `(ai_model_id, name, source, measured_at)` with explicit `unit` (`percent`, `ratio`, `elo`, `score` — no default) and database-enforced unit bounds (`percent <= 100`, `ratio <= 1`).
 - **Naming convention:** Uses `AiModel` (table `ai_models`) rather than `Model` to avoid clashing with Rails/ActiveModel conventions.
+- **Explicit crosswalk & source precedence:** Model IDs across OpenRouter and Artificial Analysis are mapped explicitly in `config/tracked_models.yml` (10 curated models across 5 providers) rather than fuzzy matching; full source-precedence and normalization rules are documented in `docs/decisions.md`.
 
 ---
 
@@ -72,20 +73,25 @@ External APIs (OpenRouter, Artificial Analysis)
 
 ---
 
-## Running Ingestion Tasks
+## Running the Pipeline (Bronze -> Silver -> Gold)
 
-Fetch live catalog payloads into `source_runs` and `raw_payloads` (verify each provider's terms of use before running):
-
-```bash
-bin/rails ingest:openrouter
-bin/rails ingest:artificial_analysis
-```
-
-Inspect the latest stored raw snapshot:
-```bash
-bin/rails runner 'pp RawPayload.for_source("openrouter").latest_first.first.payload["data"].first'
-bin/rails runner 'pp RawPayload.for_source("artificial_analysis").latest_first.first.payload["data"].first'
-```
+1. **Fetch live raw snapshots into Bronze** (verify each provider's terms of use before running):
+   ```bash
+   bin/rails ingest:openrouter
+   bin/rails ingest:artificial_analysis
+   ```
+2. **Verify the tracked-model crosswalk against your latest raw payloads:**
+   ```bash
+   bin/rails staging:verify_crosswalk
+   ```
+3. **Run Silver staging builders + Gold core loaders in one idempotent command:**
+   ```bash
+   bin/rails pipeline:sync
+   ```
+4. **Inspect Gold coverage across all 10 tracked models:**
+   ```bash
+   bin/rails pipeline:coverage
+   ```
 
 ---
 
@@ -103,7 +109,7 @@ bin/rubocop
 ## Roadmap
 
 - [x] **Week 1:** PostgreSQL schema & migrations (Bronze + Core), SCD Type 2 `ModelPrice`, idempotent seeds, universal `Ingestion::RawIngestor`, OpenRouter & Artificial Analysis raw ingestion, RSpec + GitHub Actions CI
-- [ ] **Week 2:** Staging (Silver) parsers, unit normalization, model reconciliation, loading into Core tables
+- [x] **Week 2:** Staging (Silver) tables & builders (`stg_openrouter_models`, `stg_artificial_analysis_models`), unit normalization helpers, explicit YAML crosswalk, Core loaders (`ai_models`, `model_prices`, `benchmarks`), single `pipeline:sync` command, and live coverage report
 - [ ] **Week 3:** Orchestration with Solid Queue (scheduled runs, retries, stale-run handling, alerts)
 - [ ] **Week 4:** Data quality checks (freshness, schema drift, cross-source price discrepancies, unit mismatches, duplicates) and monitoring view
 - [ ] **Week 5:** Deterministic per-task scoring engine and data-grounded recommendations
