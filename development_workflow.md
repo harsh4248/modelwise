@@ -1,12 +1,13 @@
 # Modelwise development workflow
 
-AI agents write most of the code in this project. I own three things:
+AI agents write most of the code in this project. I own four things:
 
-1. **The spec:** what the change must do, and what "correct" means.
+1. **The decisions:** what the change must do, key trade-offs, and what "correct" means.
 2. **The verification:** evidence that it works, not just that it runs.
 3. **The explanation:** I can explain every merged change in my own words.
+4. **The repo context:** keeping `AGENTS.md`, `CLAUDE.md`, `docs/decisions.md`, and `README.md` accurate so any AI agent has full context without guessing (AI drafts milestone updates; I review and approve).
 
-Rule of thumb: if I can't explain it, I don't merge it. **Cognitive offloading, not cognitive surrender** (Addy Osmani): delegate typing and boilerplate to AI, never the mental model or verification.
+Rule of thumb: if I can't explain it, I don't merge it. **Cognitive offloading, not cognitive surrender** (Addy Osmani, https://addyosmani.com/blog/cognitive-surrender/): delegate typing and boilerplate to AI, never the independent mental model or verification — and keep slices small so I avoid comprehension debt and cognitive overload.
 
 ---
 
@@ -14,15 +15,14 @@ Rule of thumb: if I can't explain it, I don't merge it. **Cognitive offloading, 
 
 | Step | What I do |
 |---|---|
-| **1. Spec** | No AI. Write 3-5 bullets: goal, inputs and outputs, one ugly real-data case, what is out of scope, plus 2-3 concrete acceptance checks. |
-| **2. Plan** | Ask the agent for a plan, not code. Challenge at least one thing in it. No files change until I approve. |
-| **3. Gate** | A failing test from a real saved payload, with a hand-calculated expected value. The agent may not edit tests to make them pass. |
-| **4. Build** | The smallest diff that passes. One coherent change per commit. |
-| **5. Verify and explain** | Read the whole diff. Predict the output before running. Break one line on purpose and confirm a test fails. Write 3-5 journal lines. I write the commit message myself. |
+| **1. Align & Plan** | On non-trivial slices, write a quick 1-2 line expectation/rule in plain English **first** (before seeing the agent's plan) so I have an independent mental model to cross-check against rather than rubber-stamping. Then ask the agent for the smallest plan plus 1-2 real trade-offs or ugly edge cases, and challenge or approve before any files change. |
+| **2. Gate** | Automated tests that prove behavior: real saved payloads + hand-calculated expected values for data logic (parsing, SCD2, DQ, scoring), or focused offline behavioral specs (retries, failure modes, edge cases) for orchestration/UI. The agent may not weaken tests to make them pass. |
+| **3. Build** | The smallest diff that passes `bundle exec rspec` and `bin/rubocop`. One coherent change per commit. |
+| **4. Verify & Explain** | Read the whole diff, answer the comprehension gate (3-4 explain-back questions), and write the commit message myself. Selectively break one line on purpose for critical invariants (locks, SCD2, retries). |
 
-**Journal entry (`docs/journal.md`):** what it does, why this design, how I verified it, and **one thing I can't yet explain**. That gap is the start of my next session.
+**Journal entry (`docs/journal.md`):** Written in my own words for new concepts, design trade-offs, and **things I can't yet explain** (not forced on every routine PR). Gaps logged here guide my next session and interview prep.
 
-**Light version** (seeds, config, small fixes): one line of expected behavior, implement, read the diff, commit.
+**Light version** (seeds, config, docs, small fixes): one line of expected behavior, implement, read the diff, commit.
 
 ---
 
@@ -37,6 +37,7 @@ Rule of thumb: if I can't explain it, I don't merge it. **Cognitive offloading, 
    - Spot-check a few values against the source.
    - Have a different model review the week's diff cold, then triage its findings myself.
 4. **Explain-back:** pick a random file and explain it aloud without notes. Draw the data flow from memory. Log the gaps.
+5. **Context sync:** have the agent draft updates to `AGENTS.md`, `README.md`, and `docs/decisions.md` with the week's completed layers and trade-offs; review and approve them.
 
 ---
 
@@ -64,4 +65,4 @@ Rule of thumb: if I can't explain it, I don't merge it. **Cognitive offloading, 
 
 ## Quick checklist
 
-**Spec, Plan, Gate, Build, Verify, Explain.**
+**Align & Plan, Gate, Build, Verify & Explain.**
