@@ -9,7 +9,27 @@
 #     priority: 2
 #     schedule: at 5am every day
 
-production:
+default: &default
+  reap_stale_source_runs:
+    class: Maintenance::ReapStaleRunsJob
+    queue: maintenance
+    schedule: every 15 minutes
+  ingest_openrouter:
+    class: Ingestion::FetchSourceJob
+    args: [ "openrouter" ]
+    queue: ingestion
+    schedule: every 6 hours at minute 0
+  ingest_artificial_analysis:
+    class: Ingestion::FetchSourceJob
+    args: [ "artificial_analysis" ]
+    queue: ingestion
+    schedule: every 12 hours at minute 15
   clear_solid_queue_finished_jobs:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12
+
+development:
+  <<: *default
+
+production:
+  <<: *default
