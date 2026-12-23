@@ -1,0 +1,99 @@
+<% content_for :title, "Modelwise — Pipeline Monitoring" %>
+
+<main class="monitoring-page">
+  <header class="monitoring-header">
+    <h1>Modelwise Pipeline Monitoring</h1>
+    <p class="subtitle">Read-only view of ingestion runs and Gold layer counts (most recent first).</p>
+  </header>
+
+  <section class="summary-grid" aria-label="Pipeline summary">
+    <div class="summary-card">
+      <h2>Gold Layer Counts</h2>
+      <dl class="metric-list">
+        <div>
+          <dt>Tracked Models</dt>
+          <dd><%= @gold_counts[:ai_models] %></dd>
+        </div>
+        <div>
+          <dt>Open Prices</dt>
+          <dd><%= @gold_counts[:open_prices] %></dd>
+        </div>
+        <div>
+          <dt>Benchmarks</dt>
+          <dd><%= @gold_counts[:benchmarks] %></dd>
+        </div>
+      </dl>
+    </div>
+
+    <% @source_summaries.each do |summary| %>
+      <div class="summary-card">
+        <div class="card-heading">
+          <h2><%= summary.source %></h2>
+          <% if summary.latest_run %>
+            <span class="status-badge status-<%= summary.latest_run.status %>"><%= summary.latest_run.status %></span>
+          <% else %>
+            <span class="status-badge status-none">never run</span>
+          <% end %>
+        </div>
+        <dl class="metric-list">
+          <div>
+            <dt>Last Succeeded</dt>
+            <dd><%= format_utc(summary.last_succeeded_at) %></dd>
+          </div>
+          <div>
+            <dt>Failures (24h)</dt>
+            <dd><%= summary.failed_last_24h %></dd>
+          </div>
+        </dl>
+      </div>
+    <% end %>
+  </section>
+
+  <section class="runs-section" aria-label="Recent source runs">
+    <h2>Recent Source Runs (last <%= MonitoringController::RECENT_RUNS_LIMIT %>)</h2>
+
+    <% if @source_runs.empty? %>
+      <p class="empty-state">No ingestion runs recorded yet. Run <code>bin/rails ingest:openrouter</code> or start <code>bin/jobs</code>.</p>
+    <% else %>
+      <div class="table-wrapper">
+        <table class="runs-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Source</th>
+              <th>Status</th>
+              <th>Started (UTC)</th>
+              <th>Finished (UTC)</th>
+              <th>Duration</th>
+              <th>Rows</th>
+              <th>Error</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% @source_runs.each do |run| %>
+              <tr>
+                <td><%= run.id %></td>
+                <td><code><%= run.source %></code></td>
+                <td><span class="status-badge status-<%= run.status %>"><%= run.status %></span></td>
+                <td><%= format_utc(run.started_at) %></td>
+                <td><%= format_utc(run.finished_at) %></td>
+                <td><%= format_duration(run) %></td>
+                <td><%= run.rows_loaded %></td>
+                <td class="error-cell">
+                  <% if run.error_class.present? || run.error_message.present? %>
+                    <strong><%= run.error_class %></strong>
+                    <% if run.error_message.present? %>
+                      <div><%= truncate(run.error_message, length: 200) %></div>
+                    <% end %>
+                  <% else %>
+                    —
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% end %>
+  </section>
+</main>
