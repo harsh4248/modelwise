@@ -1,6 +1,6 @@
 # Modelwise — Pipeline & Data Modeling Decisions
 
-This document records the concrete Week 2 rules and trade-offs used across the Staging (Silver) and Core (Gold) layers so downstream code and recommendations stay consistent and auditable.
+This document records the concrete pipeline rules and trade-offs across the Staging (Silver), Core (Gold), and Orchestration layers so downstream code and recommendations stay consistent and auditable.
 
 ---
 
@@ -65,3 +65,14 @@ Bronze (`raw_payloads`) and Silver (`stg_*`) retain all models returned by each 
 
 - Silver builders and Gold loaders read **only from `succeeded` `source_runs`** (ignoring `running` or `failed` runs so partial/broken fetches never pollute downstream tables).
 - Re-running staging and core loaders over the same `raw_payload` must be **100% idempotent** (zero duplicate rows, zero unintended SCD Type 2 churn).
+
+---
+
+## 7. Orchestration & Monitoring Decisions (Week 3)
+
+- **Dedicated `queue` database in development (`modelwise_development_queue`):** Matches `production`, keeps `db/schema.rb` strictly limited to Medallion tables (`solid_queue_*` tables live in `db/queue_schema.rb`), and leaves `test` single-DB on Active Job's `:test` adapter so CI and offline specs stay fast.
+- **Decoupled 2-job chain (`Ingestion::FetchSourceJob` -> `Pipeline::SyncJob`) instead of one combined job:** Each source runs on its own schedule/rate limit (`openrouter` every 6h; `artificial_analysis` every 12h offset by 15m), failures in one source do not block or re-fetch the other, and `Pipeline::SyncJob` can replay Bronze -> Silver -> Gold offline without external HTTP calls.
+- **Retry classification (`FetchSourceJob`):** Only transient failures (`Faraday::Error`, HTTP `429`, HTTP `5xx`) raise `TransientError` for polynomial-backoff retries (4 attempts), using `RawIngestor`'s already-scrubbed `error_message` so secrets cannot leak into Solid Queue error logs. Permanent failures (other `4xx`, `ParseError`, missing API key) log and stop cleanly because the full attempt is already audited in `source_runs` and `raw_payloads`.
+- **Single-concurrency sync & bootstrap guard (`Pipeline::SyncJob`):** `limits_concurrency to: 1` serializes concurrent enqueues when multiple sources finish together. Before running `Pipeline::Sync.call`, `SyncJob` checks that all `REQUIRED_SOURCES` have at least one `succeeded` `raw_payload` so a brand-new database does not fail noisily during the first few seconds before both sources finish their initial fetch. (Once both sources have succeeded at least once, partial outages never block the healthy source from syncing.)
+- **Proactive DB-clock stale-run reaping (`SourceRun.reap_stale!`):** Shared by both `SourceRun.start!` (reactive) and `Maintenance::ReapStaleRunsJob` (proactive every 15 minutes on queue `:maintenance`). Uses PostgreSQL `clock_timestamp()` (`db_current_time`) so clock skew across worker machines cannot kill a live run; leaves active leases, unleased (`lease_expires_at IS NULL`) runs, and finished history untouched.
+- **Read-only `/monitoring` view instead of push alerts (v1):** Push alerts are deferred for v1 in favor of a lightweight, read-only `/monitoring` page displaying per-source summaries (`DISTINCT ON (source)`), Gold counts (`ModelPrice.current.count`), and the 50 most recent `source_runs`. Week 4 DQ checks will plug directly into this view.

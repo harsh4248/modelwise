@@ -7,7 +7,8 @@ Modelwise is a Data Engineering portfolio project (Ruby 4.0.1, Rails 8.1.3.1, Po
 1. **Ingestion & Raw (Bronze):** `source_runs`, `raw_payloads` — universal append-only archive (`raw_body` bytea + SHA-256 `payload_hash` + nullable `payload` jsonb). Never mutate or delete raw rows.
 2. **Staging (Silver):** `stg_openrouter_models`, `stg_artificial_analysis_models`, `Staging::Normalizers`, explicit YAML crosswalk (`config/tracked_models.yml` / `Staging::TrackedModels`), `Core::*Loader`, and `Pipeline::Sync` (`bin/rails pipeline:sync`, `bin/rails pipeline:coverage`). Only consume `succeeded` `source_runs` (see `docs/decisions.md`).
 3. **Core (Gold):** `providers`, `task_types`, `ai_models`, `model_prices` (SCD Type 2), `benchmarks` (append-only).
-4. **Recommendations:** Planned for Week 5 — deterministic, explainable weighted scoring over Core tables.
+4. **Orchestration & Monitoring (Week 3):** Solid Queue backed by a dedicated PostgreSQL `queue` DB (`modelwise_development_queue` / `modelwise_production_queue`, schema in `db/queue_schema.rb`; `test` stays single-DB on Active Job's `:test` adapter). Jobs: `Ingestion::FetchSourceJob` (queue `:ingestion`, retries `Faraday::Error` + HTTP `429`/`5xx`, stops on permanent failures, chains into `Pipeline::SyncJob` on `:succeeded`), `Pipeline::SyncJob` (queue `:pipeline`, `limits_concurrency to: 1`, skips cleanly during initial bootstrap if a required source has never succeeded), and `Maintenance::ReapStaleRunsJob` (queue `:maintenance`, calls `SourceRun.reap_stale!`). Schedules live in `config/recurring.yml` and queue priorities in `config/queue.yml`. Read-only monitoring dashboard lives at `GET /monitoring` (`root` until Week 5).
+5. **Data Quality (Week 4) & Recommendations (Week 5):** Automated DQ checks surfaced in `/monitoring`, followed by deterministic, explainable weighted scoring over Core tables.
 
 ## Non-Negotiable Conventions
 - **Naming:** Always use `AiModel` (`ai_models`), never `Model`.

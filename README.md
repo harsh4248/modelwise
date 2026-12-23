@@ -29,7 +29,7 @@ External APIs (OpenRouter, Artificial Analysis)
 ## Key Data Engineering Design Decisions
 
 - **Append-only Raw (Bronze) archive (`raw_payloads`):** Stores exact HTTP response bytes in `raw_body` (`bytea`) with a single unambiguous SHA-256 `payload_hash`, plus a nullable `payload` (`jsonb`) column and `parse_error`. Non-2xx error pages and malformed JSON are still archived for forensics, while valid JSON can be queried directly in PostgreSQL for schema-drift checks. Persisted records are marked `readonly?` and have no `updated_at`.
-- **Self-healing ingestion lock (`source_runs`):** A partial unique index (`UNIQUE (source) WHERE status = 'running'`) prevents overlapping runs for the same source at the database level, paired with a `lease_expires_at` timestamp in `SourceRun.start!` so a crashed worker never permanently locks a source. HTTP requests always run outside database transactions.
+- **Self-healing ingestion lock & stale-run reaper (`source_runs`):** A partial unique index (`UNIQUE (source) WHERE status = 'running'`) prevents overlapping runs for the same source at the database level, paired with a `lease_expires_at` timestamp. `SourceRun.reap_stale!` (reused by both `SourceRun.start!` and the scheduled `Maintenance::ReapStaleRunsJob`) closes expired runs as `failed` (`AbandonedRun`) using PostgreSQL's `clock_timestamp()` so clock skew across workers never kills a live run. HTTP requests always run outside database transactions.
 - **SCD Type 2 price history (`model_prices`):** Price updates never overwrite historical rows. `ModelPrice.record_price!` locks the parent `ai_model` row (`FOR NO KEY UPDATE`), rounds incoming `BigDecimal` values to scale `6` before comparing (preventing false churn from per-token conversions), no-ops when unchanged, and closes the previous row (`effective_to = effective_at`) before inserting the new open row.
 - **Database-enforced interval & lineage invariants:**
   - `btree_gist` GiST exclusion constraint prevents overlapping `[effective_from, effective_to)` periods per `(ai_model_id, source, min_prompt_tokens)` across both open and closed history.
@@ -48,6 +48,7 @@ External APIs (OpenRouter, Artificial Analysis)
 - **Ruby:** 4.0.1
 - **Rails:** 8.1.3.1
 - **Database:** PostgreSQL (with `btree_gist` extension)
+- **Background Orchestration:** Solid Queue (`solid_queue`) on a dedicated PostgreSQL `queue` database (`db/queue_schema.rb`)
 - **HTTP Client:** Faraday (`faraday`)
 - **Env Management:** `dotenv-rails` (`.env` gitignored; template in `.env.example`)
 - **Testing & Linting:** RSpec (`rspec-rails`), RuboCop (`rubocop-rails-omakase`), GitHub Actions CI
@@ -69,7 +70,7 @@ External APIs (OpenRouter, Artificial Analysis)
    ```bash
    bin/rails db:prepare
    ```
-   This creates `modelwise_development` and `modelwise_test`, loads the schema, and idempotently seeds the 5 canonical `providers` and 5 `task_types`.
+   This creates `modelwise_development`, `modelwise_development_queue`, and `modelwise_test`, loads the schemas, and idempotently seeds the 5 canonical `providers` and 5 `task_types`.
 
 ---
 
@@ -95,6 +96,22 @@ External APIs (OpenRouter, Artificial Analysis)
 
 ---
 
+## Scheduled Orchestration & Monitoring (Solid Queue)
+
+- **Start the Solid Queue worker & recurring scheduler locally:**
+  ```bash
+  bin/jobs
+  ```
+  Queues are polled in priority order (`maintenance`, `ingestion`, `pipeline`, `default` via `config/queue.yml`), and recurring schedules are defined in `config/recurring.yml`:
+  - `Maintenance::ReapStaleRunsJob` — every 15 minutes
+  - `Ingestion::FetchSourceJob("openrouter")` — every 6 hours at minute 0
+  - `Ingestion::FetchSourceJob("artificial_analysis")` — every 12 hours at minute 15
+  - `SolidQueue::Job.clear_finished_in_batches` — every hour at minute 12
+- **Retry & concurrency policy:** `Ingestion::FetchSourceJob` retries transient failures (`Faraday::Error`, HTTP `429`, HTTP `5xx`) with polynomial backoff and stops cleanly on permanent errors (`4xx` except `429`, `ParseError`, missing API key). On success, it enqueues `Pipeline::SyncJob` (`limits_concurrency to: 1`).
+- **View pipeline health in the browser:** Start `bin/rails server` and open `http://localhost:3000` (or `/monitoring`) for a read-only view of per-source status, Gold layer counts, and the 50 most recent `source_runs`.
+
+---
+
 ## Testing & Linting
 
 All specs run completely offline (HTTP interactions are stubbed with Faraday's `:test` adapter):
@@ -110,7 +127,7 @@ bin/rubocop
 
 - [x] **Week 1:** PostgreSQL schema & migrations (Bronze + Core), SCD Type 2 `ModelPrice`, idempotent seeds, universal `Ingestion::RawIngestor`, OpenRouter & Artificial Analysis raw ingestion, RSpec + GitHub Actions CI
 - [x] **Week 2:** Staging (Silver) tables & builders (`stg_openrouter_models`, `stg_artificial_analysis_models`), unit normalization helpers, explicit YAML crosswalk, Core loaders (`ai_models`, `model_prices`, `benchmarks`), single `pipeline:sync` command, and live coverage report
-- [ ] **Week 3:** Orchestration with Solid Queue (scheduled runs, retries, stale-run handling, alerts)
-- [ ] **Week 4:** Data quality checks (freshness, schema drift, cross-source price discrepancies, unit mismatches, duplicates) and monitoring view
+- [x] **Week 3:** Orchestration with Solid Queue (dedicated queue DB, `FetchSourceJob` with transient retries, concurrency-limited `Pipeline::SyncJob`, proactive `ReapStaleRunsJob`, recurring schedules in `config/recurring.yml`, and read-only `/monitoring` view; push alerts deferred)
+- [ ] **Week 4:** Data quality checks (freshness, schema drift, cross-source price discrepancies, unit mismatches, duplicates) surfaced in the `/monitoring` view
 - [ ] **Week 5:** Deterministic per-task scoring engine and data-grounded recommendations
 - [ ] **Week 6:** Polish, architecture diagram, and final engineering write-up
