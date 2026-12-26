@@ -6,8 +6,9 @@ class MonitoringController < ApplicationController
   helper_method :format_utc, :format_duration
 
   def index
-    @source_runs = SourceRun.recent.limit(RECENT_RUNS_LIMIT) 
+    @source_runs = SourceRun.recent.limit(RECENT_RUNS_LIMIT)
     @source_summaries = build_source_summaries
+    @dq_report = DataQuality::Runner.call
     @gold_counts = {
       ai_models: AiModel.count,
       open_prices: ModelPrice.current.count,

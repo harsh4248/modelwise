@@ -7,9 +7,38 @@ RSpec.describe "Monitoring", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Modelwise Pipeline Monitoring")
+      expect(response.body).to include("Data Quality Checks")
+      expect(response.body).to include("freshness")
+      expect(response.body).to include("schema_drift")
+      expect(response.body).to include("crosswalk_coverage")
+      expect(response.body).to include("price_discrepancy")
       expect(response.body).to include("No ingestion runs recorded yet")
       expect(response.body).to include("openrouter")
       expect(response.body).to include("artificial_analysis")
+    end
+
+    it "renders Data Quality check results returned by DataQuality::Runner" do
+      fake_report = DataQuality::Runner::Report.new(
+        status: :warn,
+        checked_at: Time.utc(2026, 12, 26, 12, 0, 0),
+        checks: [
+          DataQuality::Runner::CheckResult.new(
+            name: "price_discrepancy",
+            source: "cross_source",
+            status: :warn,
+            summary: "1 price discrepancy(ies) > 20% across 10 compared models",
+            details: [ "gpt-6.3-astra input: openrouter=$8.00 vs artificial_analysis=$12.00 (50.0% diff)" ]
+          )
+        ]
+      )
+      allow(DataQuality::Runner).to receive(:call).and_return(fake_report)
+
+      get monitoring_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("status-warn")
+      expect(response.body).to include("2026-12-26 12:00:00 UTC")
+      expect(response.body).to include("gpt-6.3-astra input: openrouter=$8.00 vs artificial_analysis=$12.00 (50.0% diff)")
     end
 
     it "also serves the monitoring page at the root path" do
@@ -84,7 +113,7 @@ RSpec.describe "Monitoring", type: :request do
       get monitoring_path
 
       expect(response).to have_http_status(:ok)
-      expect(response.body.scan("<tr>").size).to eq(51) # 1 header row + 50 body rows
+      expect(response.parsed_body.css(".runs-section tbody tr").size).to eq(50)
     end
   end
 end

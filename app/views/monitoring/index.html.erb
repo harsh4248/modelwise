@@ -49,6 +49,48 @@
     <% end %>
   </section>
 
+  <section class="dq-section" aria-label="Data quality checks">
+    <div class="section-heading">
+      <h2>Data Quality Checks</h2>
+      <div class="section-meta">
+        <span class="status-badge status-<%= @dq_report.status %>"><%= @dq_report.status %></span>
+        <span class="checked-at">Checked <%= format_utc(@dq_report.checked_at) %></span>
+      </div>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="runs-table">
+        <thead>
+          <tr>
+            <th>Check</th>
+            <th>Scope</th>
+            <th>Status</th>
+            <th>Summary</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @dq_report.checks.each do |check| %>
+            <tr>
+              <td><code><%= check.name %></code></td>
+              <td><code><%= check.source %></code></td>
+              <td><span class="status-badge status-<%= check.status %>"><%= check.status %></span></td>
+              <td>
+                <div><%= check.summary %></div>
+                <% if check.details.any? %>
+                  <ul class="dq-details">
+                    <% check.details.each do |detail| %>
+                      <li><%= detail %></li>
+                    <% end %>
+                  </ul>
+                <% end %>
+              </td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="runs-section" aria-label="Recent source runs">
     <h2>Recent Source Runs (last <%= MonitoringController::RECENT_RUNS_LIMIT %>)</h2>
 
