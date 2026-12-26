@@ -60,7 +60,7 @@
             <div class="filter-inputs">
               <label class="budget-field">
                 <span>Max Cost / 1K req (USD)</span>
-                <%= number_field_tag :max_cost, params[:max_cost], min: 0, step: "0.5", placeholder: "Any" %>
+                <%= number_field_tag :max_cost, params[:max_cost], min: 0, step: "any", placeholder: "e.g. 50" %>
               </label>
             </div>
             <div class="capability-checks">
@@ -96,6 +96,98 @@
         </span>
       </div>
     </section>
+
+    <% if @charts&.scatter || @charts&.speed_bars&.any? %>
+      <section class="charts-grid" aria-label="Visual comparisons">
+        <% if @charts.scatter %>
+          <% scatter = @charts.scatter %>
+          <div class="chart-card">
+            <div class="chart-header">
+              <div>
+                <h2>Cost vs. <%= benchmark_label(@result.benchmark_name) %></h2>
+                <p class="chart-subtitle">Log-scaled cost / 1K requests · Top-left is cheaper &amp; smarter</p>
+              </div>
+              <div class="chart-legend">
+                <span class="legend-item"><span class="legend-dot dot-top"></span>#1 Pick</span>
+                <span class="legend-item"><span class="legend-dot dot-pareto"></span>Value Frontier</span>
+              </div>
+            </div>
+
+            <svg
+              class="scatter-svg"
+              viewBox="0 0 <%= scatter.width %> <%= scatter.height %>"
+              role="img"
+              aria-label="Scatter plot comparing estimated cost per 1,000 requests against <%= benchmark_label(@result.benchmark_name) %>"
+            >
+              <% scatter.y_ticks.each do |tick| %>
+                <line x1="<%= scatter.plot_left %>" y1="<%= tick.position %>" x2="<%= scatter.plot_right %>" y2="<%= tick.position %>" class="grid-line" />
+                <text x="<%= scatter.plot_left - 8 %>" y="<%= tick.position + 4 %>" text-anchor="end" class="axis-label"><%= tick.label %></text>
+              <% end %>
+
+              <% scatter.x_ticks.each do |tick| %>
+                <line x1="<%= tick.position %>" y1="<%= scatter.plot_top %>" x2="<%= tick.position %>" y2="<%= scatter.plot_bottom %>" class="grid-line" />
+                <text x="<%= tick.position %>" y="<%= scatter.plot_bottom + 18 %>" text-anchor="middle" class="axis-label"><%= tick.label %></text>
+              <% end %>
+
+              <line x1="<%= scatter.plot_left %>" y1="<%= scatter.plot_bottom %>" x2="<%= scatter.plot_right %>" y2="<%= scatter.plot_bottom %>" class="axis-line" />
+              <line x1="<%= scatter.plot_left %>" y1="<%= scatter.plot_top %>" x2="<%= scatter.plot_left %>" y2="<%= scatter.plot_bottom %>" class="axis-line" />
+
+              <text x="<%= (scatter.plot_left + scatter.plot_right) / 2 %>" y="<%= scatter.height - 8 %>" text-anchor="middle" class="axis-title">Est. Cost / 1K Requests (log scale)</text>
+              <text x="14" y="<%= (scatter.plot_top + scatter.plot_bottom) / 2 %>" text-anchor="middle" transform="rotate(-90 14 <%= (scatter.plot_top + scatter.plot_bottom) / 2 %>)" class="axis-title"><%= benchmark_label(@result.benchmark_name) %></text>
+
+              <% if scatter.frontier_polyline.present? %>
+                <polyline points="<%= scatter.frontier_polyline %>" class="pareto-line" />
+              <% end %>
+
+              <% scatter.points.each do |pt| %>
+                <% dot_class = pt.rank == 1 ? "dot-top" : (pt.pareto_optimal ? "dot-pareto" : "dot-other") %>
+                <g class="scatter-point">
+                  <circle cx="<%= pt.x %>" cy="<%= pt.y %>" r="<%= pt.rank == 1 ? 7 : 5.5 %>" class="scatter-dot <%= dot_class %>">
+                    <title>#<%= pt.rank %> <%= pt.name %> (<%= pt.provider_name %>) — <%= benchmark_label(@result.benchmark_name) %>: <%= pt.benchmark_score.to_s("F") %>, Cost: <%= format_money(pt.cost_per_1k) %>/1K, Score: <%= format("%.1f", pt.total_score) %></title>
+                  </circle>
+                  <text x="<%= pt.label_x %>" y="<%= pt.label_y %>" text-anchor="<%= pt.label_anchor %>" class="point-label <%= 'point-label-top' if pt.rank == 1 %>"><%= pt.name %></text>
+                </g>
+              <% end %>
+            </svg>
+          </div>
+        <% end %>
+
+        <% if @charts.speed_bars.any? %>
+          <div class="chart-card">
+            <div class="chart-header">
+              <div>
+                <h2>Output Speed Comparison</h2>
+                <p class="chart-subtitle">Measured output throughput (tokens/sec) &amp; time to first token</p>
+              </div>
+            </div>
+
+            <div class="speed-chart-list">
+              <% @charts.speed_bars.each do |bar| %>
+                <div class="speed-row">
+                  <div class="speed-row-meta">
+                    <span class="speed-model-name">
+                      <% if bar.rank == 1 %>
+                        <span class="mini-rank">#1</span>
+                      <% end %>
+                      <%= bar.name %>
+                    </span>
+                    <span class="speed-values">
+                      <strong><%= bar.tokens_per_second.to_s("F") %> tok/s</strong>
+                      <% if bar.ttft_seconds %>
+                        · TTFT <%= bar.ttft_seconds %>s
+                      <% end %>
+                    </span>
+                  </div>
+                  <div class="speed-track">
+                    <div class="speed-fill <%= bar.rank == 1 ? 'speed-fill-top' : 'speed-fill-other' %>" style="width: <%= bar.width_pct %>%"></div>
+                  </div>
+                </div>
+              <% end %>
+            </div>
+          </div>
+        <% end %>
+      </section>
+    <% end %>
 
     <section class="results-section" aria-label="Ranked recommendations">
       <div class="section-heading">

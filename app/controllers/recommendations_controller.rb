@@ -19,6 +19,7 @@ class RecommendationsController < ApplicationController
       cost: (@result.base_weights[:cost] * 100).round,
       speed: (@result.base_weights[:speed] * 100).round
     }
+    @charts = Recommendations::ChartData.build(@result)
   end
 
   private

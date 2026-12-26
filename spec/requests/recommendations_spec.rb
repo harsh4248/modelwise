@@ -127,8 +127,12 @@ RSpec.describe "Recommendations", type: :request do
       expect(body).to include("GPT-6.3 Astra")
       expect(body).to include("Claude Haiku 5.5")
       expect(body).to include("Pipeline Monitoring")
+      expect(body).to include("Cost vs. Engineering Index")
+      expect(body).to include("Output Speed Comparison")
+      expect(body).to include("scatter-svg")
 
-      expect(body.index("GPT-6.3 Astra")).to be < body.index("Claude Haiku 5.5")
+      ranked_names = response.parsed_body.css(".ranked-list .model-card h3").map(&:text)
+      expect(ranked_names).to eq([ "GPT-6.3 Astra", "Claude Haiku 5.5" ])
     end
 
     it "applies user-edited weights and re-ranks models transparently" do
@@ -142,7 +146,8 @@ RSpec.describe "Recommendations", type: :request do
       expect(body).to include("Quality: 25%")
       expect(body).to include("Cost: 75%")
       expect(body).to include("Speed: 0%")
-      expect(body.index("Claude Haiku 5.5")).to be < body.index("GPT-6.3 Astra")
+      ranked_names = response.parsed_body.css(".ranked-list .model-card h3").map(&:text)
+      expect(ranked_names).to eq([ "Claude Haiku 5.5", "GPT-6.3 Astra" ])
     end
 
     it "filters by capabilities and discloses excluded models with reasons" do
