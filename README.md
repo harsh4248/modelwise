@@ -20,8 +20,10 @@ External APIs (OpenRouter, Artificial Analysis)
    ▼
 [Core (Gold)]                providers, ai_models, model_prices (SCD Type 2), benchmarks, task_types
    │
+   ├──► [Data Quality & Ops]  DataQuality::Runner (freshness, schema drift, crosswalk, price diffs) -> /monitoring
+   │
    ▼
-[Recommendations - Week 5]   transparent weighted scoring per task with data-backed explanations
+[Recommendations]            deterministic weighted scoring, editable weights, Pareto value & speed charts -> /
 ```
 
 ---
@@ -93,6 +95,10 @@ External APIs (OpenRouter, Artificial Analysis)
    ```bash
    bin/rails pipeline:coverage
    ```
+5. **Run read-only Data Quality checks from the CLI:**
+   ```bash
+   bin/rails dq:check
+   ```
 
 ---
 
@@ -108,7 +114,9 @@ External APIs (OpenRouter, Artificial Analysis)
   - `Ingestion::FetchSourceJob("artificial_analysis")` — every 12 hours at minute 15
   - `SolidQueue::Job.clear_finished_in_batches` — every hour at minute 12
 - **Retry & concurrency policy:** `Ingestion::FetchSourceJob` retries transient failures (`Faraday::Error`, HTTP `429`, HTTP `5xx`) with polynomial backoff and stops cleanly on permanent errors (`4xx` except `429`, `ParseError`, missing API key). On success, it enqueues `Pipeline::SyncJob` (`limits_concurrency to: 1`).
-- **View pipeline health in the browser:** Start `bin/rails server` and open `http://localhost:3000` (or `/monitoring`) for a read-only view of per-source status, Gold layer counts, and the 50 most recent `source_runs`.
+- **View recommendations & pipeline health in the browser:** Start `bin/rails server` and open:
+  - `http://localhost:3000` (`/` or `/recommendations`) — deterministic per-task recommendations with editable Quality/Cost/Speed weights, capability & max-budget filters, Cost-vs-Quality Pareto value frontier chart, speed comparison chart, exact savings, and excluded-model transparency.
+  - `http://localhost:3000/monitoring` — read-only internal ops dashboard showing live Data Quality checks (`PASS` / `WARN` / `FAIL`), per-source status, Gold layer counts, and the 50 most recent `source_runs`.
 
 ---
 
@@ -128,6 +136,6 @@ bin/rubocop
 - [x] **Week 1:** PostgreSQL schema & migrations (Bronze + Core), SCD Type 2 `ModelPrice`, idempotent seeds, universal `Ingestion::RawIngestor`, OpenRouter & Artificial Analysis raw ingestion, RSpec + GitHub Actions CI
 - [x] **Week 2:** Staging (Silver) tables & builders (`stg_openrouter_models`, `stg_artificial_analysis_models`), unit normalization helpers, explicit YAML crosswalk, Core loaders (`ai_models`, `model_prices`, `benchmarks`), single `pipeline:sync` command, and live coverage report
 - [x] **Week 3:** Orchestration with Solid Queue (dedicated queue DB, `FetchSourceJob` with transient retries, concurrency-limited `Pipeline::SyncJob`, proactive `ReapStaleRunsJob`, recurring schedules in `config/recurring.yml`, and read-only `/monitoring` view; push alerts deferred)
-- [ ] **Week 4:** Data quality checks (freshness, schema drift, cross-source price discrepancies, unit mismatches, duplicates) surfaced in the `/monitoring` view
-- [ ] **Week 5:** Deterministic per-task scoring engine and data-grounded recommendations
+- [x] **Week 4:** Read-only `DataQuality::Runner` (`bin/rails dq:check`) with freshness, 3-tier Tolerant-Reader schema drift, crosswalk coverage, and cross-source price discrepancy checks surfaced on `/monitoring`
+- [x] **Week 5:** Deterministic per-task `Recommendations::Engine` (tier-aware `BigDecimal` cost per 1K requests, editable auto-normalized weights, missing-metric weight transparency, hard filters + excluded list) and `/` UI with inline SVG Cost-vs-Quality Pareto frontier & speed comparison charts
 - [ ] **Week 6:** Polish, architecture diagram, and final engineering write-up

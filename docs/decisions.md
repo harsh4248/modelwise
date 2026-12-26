@@ -1,6 +1,6 @@
 # Modelwise — Pipeline & Data Modeling Decisions
 
-This document records the concrete pipeline rules and trade-offs across the Staging (Silver), Core (Gold), and Orchestration layers so downstream code and recommendations stay consistent and auditable.
+This document records the concrete pipeline rules and trade-offs across the Staging (Silver), Core (Gold), Orchestration, Data Quality, and Recommendations layers so downstream code stays consistent and auditable.
 
 ---
 
@@ -75,4 +75,23 @@ Bronze (`raw_payloads`) and Silver (`stg_*`) retain all models returned by each 
 - **Retry classification (`FetchSourceJob`):** Only transient failures (`Faraday::Error`, HTTP `429`, HTTP `5xx`) raise `TransientError` for polynomial-backoff retries (4 attempts), using `RawIngestor`'s already-scrubbed `error_message` so secrets cannot leak into Solid Queue error logs. Permanent failures (other `4xx`, `ParseError`, missing API key) log and stop cleanly because the full attempt is already audited in `source_runs` and `raw_payloads`.
 - **Single-concurrency sync & bootstrap guard (`Pipeline::SyncJob`):** `limits_concurrency to: 1` serializes concurrent enqueues when multiple sources finish together. Before running `Pipeline::Sync.call`, `SyncJob` checks that all `REQUIRED_SOURCES` have at least one `succeeded` `raw_payload` so a brand-new database does not fail noisily during the first few seconds before both sources finish their initial fetch. (Once both sources have succeeded at least once, partial outages never block the healthy source from syncing.)
 - **Proactive DB-clock stale-run reaping (`SourceRun.reap_stale!`):** Shared by both `SourceRun.start!` (reactive) and `Maintenance::ReapStaleRunsJob` (proactive every 15 minutes on queue `:maintenance`). Uses PostgreSQL `clock_timestamp()` (`db_current_time`) so clock skew across worker machines cannot kill a live run; leaves active leases, unleased (`lease_expires_at IS NULL`) runs, and finished history untouched.
-- **Read-only `/monitoring` view instead of push alerts (v1):** Push alerts are deferred for v1 in favor of a lightweight, read-only `/monitoring` page displaying per-source summaries (`DISTINCT ON (source)`), Gold counts (`ModelPrice.current.count`), and the 50 most recent `source_runs`. Week 4 DQ checks will plug directly into this view.
+- **Read-only `/monitoring` view instead of push alerts (v1):** Push alerts are deferred for v1 in favor of a lightweight, read-only `/monitoring` page displaying per-source summaries (`DISTINCT ON (source)`), Gold counts (`ModelPrice.current.count`), and the 50 most recent `source_runs`.
+
+---
+
+## 8. Data Quality Decisions (Week 4)
+
+- **Read-only on-demand runner (no DQ history table for v1):** `DataQuality::Runner` evaluates live Bronze & Gold state in milliseconds without adding a `data_quality_results` table; historical persistence can be layered on in v2/v3 if SLA uptime trends are needed.
+- **Internal ops only (`/monitoring`, never `/`):** `PASS` / `WARN` / `FAIL` badges are surfaced exclusively on `/monitoring` for engineers/reviewers; end users on `/` see only a calm `"Data synced ... UTC"` trust pill.
+- **3-tier Tolerant-Reader schema drift (`0%` FAIL, `< 90%` WARN, `>= 90%` PASS):** Follows Martin Fowler's Tolerant Reader pattern (new/extra upstream JSON keys are ignored; Bronze never fails ingestion). Top-level required keys are measured across all rows, while nested keys (e.g., `performance_v3.mean_output_tokens_per_second`) are measured across rows where the parent object is a non-null Hash — informed by profiling real Artificial Analysis snapshots where ~47.5% of unmeasured models legitimately have `performance_v3: null`. Queries explicitly `.select(...)` `payload` jsonb and skip `raw_body` bytea.
+- **Cross-source price discrepancy (`> 20%` WARN, `BigDecimal`):** Compares open `openrouter` vs `artificial_analysis` base prices (`min_prompt_tokens = 0`), returning early on equal `$0` or `free vs paid` before dividing. Always keeps `openrouter` as the primary pricing source rather than averaging or silently switching.
+
+---
+
+## 9. Recommendations & Visualization Decisions (Week 5)
+
+- **Deterministic multi-factor scoring with editable weights:** Each of the 5 seeded `task_types` defines a benchmark (`engineering_index` for Coding, `intelligence_index` for other tasks) and preset Quality/Cost/Speed weights. Users can edit weights via `GET` query params (bookmarkable URLs); non-negative inputs auto-normalize to sum to `1.0`, explicit `0%` weights are respected and highlighted, and all-zero falls back to the task preset.
+- **Tier-aware `BigDecimal` cost per 1,000 requests:** For each model, selects the open `openrouter` price row with the highest `min_prompt_tokens <= task.typical_input_tokens` (capturing real long-context jumps like `claude-haiku-5.5`'s 5x increase at `100K+` tokens during `250K` Long-Document Analysis).
+- **Log-scaled normalization for Cost & TTFT:** Because real model costs span ~80x and TTFT spans ~285x, `Math.log(val + 1)` inverted min-max prevents one ultra-expensive or slow outlier from compressing all affordable/fast models into identical scores.
+- **Transparent missing-metric handling & hard-filter exclusions:** Unmeasured optional metrics (`nil` speed or benchmark) are never replaced with `0`; their effective weight becomes `0%`, remaining weights re-normalize proportionally, and both the sub-score bar and reasons explicitly disclose what was unmeasured and the exact effective weights used. Models failing required pricing, context window, capability, or `max_cost_per_1k` filters are excluded and listed transparently with exact reasons.
+- **Pure inline SVG charts (`Recommendations::ChartData`):** Cost-vs-Quality scatter plot (log X-axis + dashed Pareto Value Frontier polyline) and Output Speed comparison bars are rendered as pure server-side HTML/SVG with zero external CDN/JS dependencies, keeping CI audits and offline specs clean.
