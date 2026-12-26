@@ -1,0 +1,223 @@
+<% content_for :title, "Modelwise — AI Model Recommendations" %>
+
+<main class="page-container">
+  <header class="page-header">
+    <div>
+      <h1>Model Recommendations</h1>
+      <p class="subtitle">Deterministic rankings grounded strictly in stored pricing, speed, and benchmark data — zero AI guesswork.</p>
+    </div>
+    <% if @result&.data_as_of %>
+      <div class="trust-pill">Data synced <%= format_utc(@result.data_as_of) %></div>
+    <% end %>
+  </header>
+
+  <% if @selected_task.nil? %>
+    <p class="empty-state">No task types seeded yet. Run <code>bin/rails db:seed</code> to load reference tasks.</p>
+  <% else %>
+    <section class="task-tabs" aria-label="Task selector">
+      <% @task_types.each do |task| %>
+        <% active = task.slug == @selected_task.slug %>
+        <%= link_to root_path(task: task.slug), class: "task-tab #{'active' if active}" do %>
+          <span class="task-tab-name"><%= task.name %></span>
+          <span class="task-tab-tokens"><%= format_tokens(task.typical_input_tokens) %> in · <%= format_tokens(task.typical_output_tokens) %> out</span>
+        <% end %>
+      <% end %>
+    </section>
+
+    <section class="controls-card" aria-label="Weights and filters">
+      <div class="task-context">
+        <h2><%= @selected_task.name %></h2>
+        <p><%= @selected_task.description %></p>
+      </div>
+
+      <%= form_with url: root_path, method: :get, local: true, class: "controls-form" do %>
+        <%= hidden_field_tag :task, @selected_task.slug %>
+
+        <div class="controls-row">
+          <fieldset class="weights-fieldset">
+            <legend>
+              Scoring Weights
+              <span class="legend-hint">(editable — auto-normalized to 100%)</span>
+            </legend>
+            <div class="weight-inputs">
+              <label class="weight-field">
+                <span>Quality</span>
+                <%= number_field_tag :quality_weight, @weight_inputs[:quality], min: 0, max: 100, step: 5 %>
+              </label>
+              <label class="weight-field">
+                <span>Cost</span>
+                <%= number_field_tag :cost_weight, @weight_inputs[:cost], min: 0, max: 100, step: 5 %>
+              </label>
+              <label class="weight-field">
+                <span>Speed</span>
+                <%= number_field_tag :speed_weight, @weight_inputs[:speed], min: 0, max: 100, step: 5 %>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="filters-fieldset">
+            <legend>Hard Constraints</legend>
+            <div class="filter-inputs">
+              <label class="budget-field">
+                <span>Max Cost / 1K req (USD)</span>
+                <%= number_field_tag :max_cost, params[:max_cost], min: 0, step: "0.5", placeholder: "Any" %>
+              </label>
+            </div>
+            <div class="capability-checks">
+              <% Recommendations::Engine::CAPABILITIES.each do |cap| %>
+                <label class="cap-chip">
+                  <%= check_box_tag "capabilities[]", cap, @result.required_capabilities.include?(cap), id: "cap_#{cap}" %>
+                  <span><%= capability_label(cap) %></span>
+                </label>
+              <% end %>
+            </div>
+          </fieldset>
+        </div>
+
+        <div class="controls-actions">
+          <%= submit_tag "Update Rankings", class: "btn-primary" %>
+          <% if @result.custom_weights_applied || @result.required_capabilities.any? || @result.max_cost_per_1k.present? %>
+            <%= link_to "Reset to task preset", root_path(task: @selected_task.slug), class: "btn-link" %>
+          <% end %>
+        </div>
+      <% end %>
+
+      <div class="weights-transparency" aria-label="Active weights summary">
+        <strong>Active Weights (<%= @result.custom_weights_applied ? "Custom" : "Preset" %>):</strong>
+        <% Recommendations::Engine::WEIGHT_KEYS.each do |key| %>
+          <% weight = @result.base_weights[key] %>
+          <span class="weight-pill <%= 'weight-zero' if weight.zero? %>">
+            <%= key.to_s.capitalize %>: <%= format_pct(weight) %>
+          </span>
+        <% end %>
+        <span class="workload-meta">
+          Benchmark: <strong><%= benchmark_label(@result.benchmark_name) %></strong> ·
+          Workload: <strong><%= format_tokens(@result.input_tokens) %></strong> in / <strong><%= format_tokens(@result.output_tokens) %></strong> out
+        </span>
+      </div>
+    </section>
+
+    <section class="results-section" aria-label="Ranked recommendations">
+      <div class="section-heading">
+        <h2>Ranked Models (<%= @result.ranked.size %> eligible)</h2>
+      </div>
+
+      <% if @result.ranked.empty? %>
+        <p class="empty-state">No models matched all constraints for this task. Try loosening your budget or capability filters.</p>
+      <% else %>
+        <div class="ranked-list">
+          <% @result.ranked.each do |item| %>
+            <% model = item.ai_model %>
+            <article class="model-card <%= 'top-pick' if item.rank == 1 %>">
+              <div class="model-card-header">
+                <div class="model-title-group">
+                  <span class="rank-badge <%= 'rank-one' if item.rank == 1 %>">#<%= item.rank %></span>
+                  <div>
+                    <div class="model-name-row">
+                      <h3><%= model.name %></h3>
+                      <span class="provider-pill"><%= model.provider.name %></span>
+                      <% if item.rank == 1 %>
+                        <span class="best-pill">Best Match</span>
+                      <% end %>
+                    </div>
+                    <code class="model-id"><%= model.api_identifier %></code>
+                  </div>
+                </div>
+                <div class="total-score-box">
+                  <div class="score-value"><%= format("%.1f", item.total_score) %></div>
+                  <div class="score-label">Score / 100</div>
+                </div>
+              </div>
+
+              <div class="metrics-strip">
+                <div class="metric-tile">
+                  <span class="metric-label">Est. Cost / 1K req</span>
+                  <span class="metric-value"><%= format_money(item.cost_per_1k) %></span>
+                  <span class="metric-sub">
+                    <%= item.pricing_tier.min_prompt_tokens.positive? ? "#{format_tokens(item.pricing_tier.min_prompt_tokens)}+ tier" : "base tier" %>
+                    <% if item.savings_vs_max_per_1k.positive? %>
+                      · <strong class="savings-text">Saves <%= format_money(item.savings_vs_max_per_1k) %> (<%= item.savings_pct_vs_max %>%)</strong>
+                    <% end %>
+                  </span>
+                </div>
+                <div class="metric-tile">
+                  <span class="metric-label"><%= benchmark_label(item.benchmark_name) %></span>
+                  <span class="metric-value"><%= item.benchmark_score ? item.benchmark_score.to_s("F") : "Unmeasured" %></span>
+                  <span class="metric-sub">Artificial Analysis</span>
+                </div>
+                <div class="metric-tile">
+                  <span class="metric-label">Speed &amp; First Token</span>
+                  <span class="metric-value">
+                    <%= model.tokens_per_second ? "#{model.tokens_per_second.round(1).to_s('F')} tok/s" : "Unmeasured" %>
+                  </span>
+                  <span class="metric-sub">
+                    TTFT: <%= model.time_to_first_token_ms ? "#{(model.time_to_first_token_ms / 1000.0).round(2)}s" : "—" %>
+                  </span>
+                </div>
+                <div class="metric-tile">
+                  <span class="metric-label">Context Window</span>
+                  <span class="metric-value"><%= format_tokens(model.context_window) %></span>
+                  <span class="metric-sub">Max out: <%= format_tokens(model.max_output_tokens) %></span>
+                </div>
+              </div>
+
+              <div class="breakdown-grid">
+                <% Recommendations::Engine::WEIGHT_KEYS.each do |key| %>
+                  <% sub = item.sub_scores[key] %>
+                  <% eff_w = item.effective_weights[key] %>
+                  <div class="breakdown-item">
+                    <div class="breakdown-label">
+                      <span>
+                        <strong><%= key.to_s.capitalize %></strong>
+                        <span class="weight-tag <%= 'weight-zero' if eff_w.zero? %>">(weight <%= format_pct(eff_w) %>)</span>
+                      </span>
+                      <span><%= sub ? "#{format('%.1f', sub)} / 100" : "unmeasured" %></span>
+                    </div>
+                    <div class="bar-track">
+                      <div class="bar-fill bar-<%= key %>" style="width: <%= sub ? sub.clamp(0, 100) : 0 %>%"></div>
+                    </div>
+                  </div>
+                <% end %>
+              </div>
+
+              <div class="reasons-box">
+                <div class="reasons-title">Why this ranking (stored data)</div>
+                <ul>
+                  <% item.reasons.each do |reason| %>
+                    <li><%= reason %></li>
+                  <% end %>
+                </ul>
+              </div>
+            </article>
+          <% end %>
+        </div>
+      <% end %>
+    </section>
+
+    <% if @result.excluded.any? %>
+      <section class="excluded-section" aria-label="Excluded models">
+        <h2>Excluded Models (<%= @result.excluded.size %>)</h2>
+        <div class="table-wrapper">
+          <table class="runs-table">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Provider</th>
+                <th>Reason Excluded</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% @result.excluded.each do |entry| %>
+                <tr>
+                  <td><strong><%= entry.ai_model.name %></strong> <code><%= entry.ai_model.slug %></code></td>
+                  <td><%= entry.ai_model.provider.name %></td>
+                  <td><%= entry.reasons.join(" · ") %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    <% end %>
+  <% end %>
+</main>

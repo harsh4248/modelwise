@@ -24,6 +24,16 @@
   </head>
 
   <body>
+    <nav class="top-nav" aria-label="Primary navigation">
+      <div class="top-nav-inner">
+        <%= link_to "Modelwise", root_path, class: "brand" %>
+        <div class="nav-links">
+          <%= link_to "Recommendations", root_path, class: "nav-link #{'active' if current_page?(root_path) || current_page?(recommendations_path)}" %>
+          <%= link_to "Pipeline Monitoring", monitoring_path, class: "nav-link #{'active' if current_page?(monitoring_path)}" %>
+        </div>
+      </div>
+    </nav>
+
     <%= yield %>
   </body>
 </html>

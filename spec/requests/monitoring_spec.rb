@@ -41,11 +41,12 @@ RSpec.describe "Monitoring", type: :request do
       expect(response.body).to include("gpt-6.3-astra input: openrouter=$8.00 vs artificial_analysis=$12.00 (50.0% diff)")
     end
 
-    it "also serves the monitoring page at the root path" do
-      get root_path
+    it "links to the recommendations home page in the navigation bar" do
+      get monitoring_path
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Modelwise Pipeline Monitoring")
+      expect(response.body).to include("Recommendations")
+      expect(response.body).to include("Pipeline Monitoring")
     end
 
     it "renders recent source runs most-recent first with error details and Gold counts" do
